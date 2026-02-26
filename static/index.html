@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kalshi Four-Way Opportunities</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --green: #3fb950;
+      --red: #f85149;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'JetBrains Mono', 'SF Mono', 'Consolas', monospace;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 1.5rem;
+      min-height: 100vh;
+    }
+    h1 {
+      font-size: 1.25rem;
+      font-weight: 600;
+      margin: 0 0 1rem 0;
+      color: var(--accent);
+    }
+    .meta {
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-bottom: 1rem;
+    }
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.8125rem;
+    }
+    th, td {
+      padding: 0.625rem 0.75rem;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: rgba(88, 166, 255, 0.06); }
+    .event-title { max-width: 20rem; word-break: break-word; }
+    .market-cell { white-space: nowrap; }
+    .yes-ask { color: var(--green); }
+    .no-ask { color: var(--red); }
+    .ts { color: var(--muted); font-size: 0.7rem; }
+    .empty { color: var(--muted); padding: 2rem; text-align: center; }
+  </style>
+</head>
+<body>
+  <h1>Four-Way Opportunities (Live)</h1>
+  <p class="meta">Events with exactly 2 active markets → 4 tradable legs. Data refreshes every 1s.</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Event</th>
+          <th>Market A (YES ¢ / NO ¢)</th>
+          <th>Market B (YES ¢ / NO ¢)</th>
+          <th>Last Updated</th>
+        </tr>
+      </thead>
+      <tbody id="tbody">
+        <tr><td colspan="4" class="empty">Loading…</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <script>
+    function formatTs(iso) {
+      if (!iso) return '—';
+      const d = new Date(iso);
+      return d.toLocaleTimeString('en-US', { hour12: false }) + ' UTC';
+    }
+    function render(rows) {
+      const tbody = document.getElementById('tbody');
+      if (!rows || rows.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="4" class="empty">No 4-way events at the moment.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = rows.map(function (r) {
+        return (
+          '<tr>' +
+          '<td class="event-title">' + escapeHtml(r.event_title || r.event_ticker || '') + '</td>' +
+          '<td class="market-cell"><span class="yes-ask">' + r.market_a_yes_ask + '</span> / <span class="no-ask">' + r.market_a_no_ask + '</span></td>' +
+          '<td class="market-cell"><span class="yes-ask">' + r.market_b_yes_ask + '</span> / <span class="no-ask">' + r.market_b_no_ask + '</span></td>' +
+          '<td class="ts">' + formatTs(r.last_updated_at) + '</td>' +
+          '</tr>'
+        );
+      }).join('');
+    }
+    function escapeHtml(s) {
+      const div = document.createElement('div');
+      div.textContent = s;
+      return div.innerHTML;
+    }
+    function fetchData() {
+      fetch('/api/data')
+        .then(function (res) { return res.json(); })
+        .then(render)
+        .catch(function () {
+          document.getElementById('tbody').innerHTML = '<tr><td colspan="4" class="empty">Error loading data.</td></tr>';
+        });
+    }
+    fetchData();
+    setInterval(fetchData, 1000);
+  </script>
+</body>
+</html>
