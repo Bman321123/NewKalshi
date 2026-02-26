@@ -27,13 +27,59 @@
     h1 {
       font-size: 1.25rem;
       font-weight: 600;
-      margin: 0 0 1rem 0;
+      margin: 0 0 0.5rem 0;
       color: var(--accent);
     }
     .meta {
       font-size: 0.75rem;
       color: var(--muted);
       margin-bottom: 1rem;
+    }
+    .tabs {
+      display: flex;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+    }
+    .tabs button {
+      padding: 0.5rem 1rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      cursor: pointer;
+      font: inherit;
+    }
+    .tabs button:hover {
+      background: rgba(88, 166, 255, 0.1);
+    }
+    .tabs button.active {
+      background: var(--accent);
+      color: var(--bg);
+      border-color: var(--accent);
+    }
+    .panel {
+      display: none;
+    }
+    .panel.active {
+      display: block;
+    }
+    .filters {
+      margin-bottom: 0.75rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem 1rem;
+    }
+    .filters label {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      cursor: pointer;
+      font-size: 0.8125rem;
+      color: var(--muted);
+    }
+    .filters input {
+      accent-color: var(--accent);
     }
     .table-wrap {
       overflow-x: auto;
@@ -59,6 +105,10 @@
     }
     tr:last-child td { border-bottom: none; }
     tr:hover td { background: rgba(88, 166, 255, 0.06); }
+    .arb-top-row td {
+      border-left: 3px solid var(--green);
+      background: rgba(63, 185, 80, 0.08);
+    }
     .event-title { max-width: 20rem; word-break: break-word; }
     .market-cell { white-space: nowrap; }
     .yes-ask { color: var(--green); }
@@ -69,30 +119,100 @@
 </head>
 <body>
   <h1>Four-Way Opportunities (Live)</h1>
-  <p class="meta">Events with exactly 2 active markets → 4 tradable legs. Data refreshes every 1s.</p>
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>Event</th>
-          <th>Market A (YES ¢ / NO ¢)</th>
-          <th>Market B (YES ¢ / NO ¢)</th>
-          <th>Last Updated</th>
-        </tr>
-      </thead>
-      <tbody id="tbody">
-        <tr><td colspan="4" class="empty">Loading…</td></tr>
-      </tbody>
-    </table>
+  <p class="meta">Raw 2-market events and fee-adjusted arbitrage. Data refreshes every 1s.</p>
+  <div class="tabs">
+    <button type="button" id="tab-raw" class="active">Raw Data</button>
+    <button type="button" id="tab-arb">Arbitrage</button>
   </div>
+
+  <div id="panel-raw" class="panel active">
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Event</th>
+            <th>Market A (YES ¢ / NO ¢)</th>
+            <th>Market B (YES ¢ / NO ¢)</th>
+            <th>Last Updated</th>
+          </tr>
+        </thead>
+        <tbody id="raw-tbody">
+          <tr><td colspan="4" class="empty">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="panel-arb" class="panel">
+    <div class="filters" id="arb-filters"></div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Event</th>
+            <th>Category</th>
+            <th>Arb Type</th>
+            <th>Leg 1 (Market / Side / Ask / Fee / Cost)</th>
+            <th>Leg 2 (Market / Side / Ask / Fee / Cost)</th>
+            <th>Total Risk</th>
+            <th>Net Profit</th>
+            <th>ROI %</th>
+            <th>Time</th>
+          </tr>
+        </thead>
+        <tbody id="arb-tbody">
+          <tr><td colspan="9" class="empty">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
   <script>
-    function formatTs(iso) {
+    var currentTab = sessionStorage.getItem('kalshi-tab') || 'arb';
+    var arbData = [];
+    var selectedCategories = {};
+    // Stringified snapshot of the last /api/data payload. Used to avoid
+    // rebuilding the DOM when nothing has changed, which keeps the UI smooth
+    // under 1-second polling.
+    var previousData = "";
+
+    function escapeHtml(s) {
+      if (s == null) return '';
+      var div = document.createElement('div');
+      div.textContent = s;
+      return div.innerHTML;
+    }
+
+    function formatTsIso(iso) {
       if (!iso) return '—';
-      const d = new Date(iso);
+      var d = new Date(iso);
       return d.toLocaleTimeString('en-US', { hour12: false }) + ' UTC';
     }
-    function render(rows) {
-      const tbody = document.getElementById('tbody');
+
+    function formatTsUnix(ts) {
+      if (ts == null) return '—';
+      var d = new Date(ts * 1000);
+      return d.toLocaleTimeString('en-US', { hour12: false });
+    }
+
+    function setTab(tab) {
+      currentTab = tab;
+      sessionStorage.setItem('kalshi-tab', tab);
+      document.getElementById('tab-raw').classList.toggle('active', tab === 'raw');
+      document.getElementById('tab-arb').classList.toggle('active', tab === 'arb');
+      document.getElementById('panel-raw').classList.toggle('active', tab === 'raw');
+      document.getElementById('panel-arb').classList.toggle('active', tab === 'arb');
+    }
+
+    document.getElementById('tab-raw').onclick = function () { setTab('raw'); };
+    document.getElementById('tab-arb').onclick = function () { setTab('arb'); };
+
+    // Restore tab on load
+    setTab(currentTab);
+
+    // --- Raw Data (legacy view) ---
+    function renderRaw(rows) {
+      var tbody = document.getElementById('raw-tbody');
       if (!rows || rows.length === 0) {
         tbody.innerHTML = '<tr><td colspan="4" class="empty">No 4-way events at the moment.</td></tr>';
         return;
@@ -103,26 +223,133 @@
           '<td class="event-title">' + escapeHtml(r.event_title || r.event_ticker || '') + '</td>' +
           '<td class="market-cell"><span class="yes-ask">' + r.market_a_yes_ask + '</span> / <span class="no-ask">' + r.market_a_no_ask + '</span></td>' +
           '<td class="market-cell"><span class="yes-ask">' + r.market_b_yes_ask + '</span> / <span class="no-ask">' + r.market_b_no_ask + '</span></td>' +
-          '<td class="ts">' + formatTs(r.last_updated_at) + '</td>' +
+          '<td class="ts">' + formatTsIso(r.last_updated_at) + '</td>' +
           '</tr>'
         );
       }).join('');
     }
-    function escapeHtml(s) {
-      const div = document.createElement('div');
-      div.textContent = s;
-      return div.innerHTML;
-    }
-    function fetchData() {
-      fetch('/api/data')
+
+    function fetchRaw() {
+      fetch('/api/raw')
         .then(function (res) { return res.json(); })
-        .then(render)
+        .then(renderRaw)
         .catch(function () {
-          document.getElementById('tbody').innerHTML = '<tr><td colspan="4" class="empty">Error loading data.</td></tr>';
+          document.getElementById('raw-tbody').innerHTML = '<tr><td colspan="4" class="empty">Error loading data.</td></tr>';
         });
     }
-    fetchData();
-    setInterval(fetchData, 1000);
+
+    // --- Arbitrage view ---
+    function buildCategorySet(data) {
+      var set = {};
+      (data || []).forEach(function (o) {
+        if (o.category != null && o.category !== '') set[o.category] = true;
+      });
+      return set;
+    }
+
+    function renderArbFilters(categories) {
+      var container = document.getElementById('arb-filters');
+      var keys = Object.keys(categories).sort();
+      if (keys.length === 0) {
+        container.innerHTML = '';
+        return;
+      }
+      container.innerHTML = keys.map(function (cat) {
+        var checked = selectedCategories[cat] !== false ? ' checked' : '';
+        return '<label><input type="checkbox" data-category="' + escapeHtml(cat) + '"' + checked + '> ' + escapeHtml(cat) + '</label>';
+      }).join('');
+      // Ensure selectedCategories has an entry for every category. Defaults are
+      // established in fetchArb on first load; here we just preserve them.
+      keys.forEach(function (cat) {
+        if (selectedCategories[cat] === undefined) {
+          selectedCategories[cat] = true;
+        }
+      });
+      container.querySelectorAll('input').forEach(function (cb) {
+        cb.onchange = function () {
+          selectedCategories[cb.dataset.category] = cb.checked;
+          renderArbTable(arbData);
+        };
+      });
+    }
+
+    function renderArbTable(data) {
+      var tbody = document.getElementById('arb-tbody');
+      if (!data || data.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="9" class="empty">No arbitrage opportunities at the moment.</td></tr>';
+        return;
+      }
+      var filtered = data.filter(function (o) {
+        return selectedCategories[o.category] !== false;
+      });
+      if (filtered.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="9" class="empty">No opportunities match the selected categories.</td></tr>';
+        return;
+      }
+      // Sort on the client by ROI descending so the highest-return arb is row 0.
+      filtered.sort(function (a, b) {
+        return (b.roi_pct || 0) - (a.roi_pct || 0);
+      });
+      var roiStr = function (roi) {
+        if (roi == null) return '—';
+        return Number(roi).toFixed(2) + '%';
+      };
+      tbody.innerHTML = filtered.map(function (r, i) {
+        var rowClass = i === 0 ? ' arb-top-row' : '';
+        return (
+          '<tr class="' + rowClass + '">' +
+          '<td class="event-title">' + escapeHtml(r.event_title || r.event_ticker || '') + '</td>' +
+          '<td>' + escapeHtml(r.category || '') + '</td>' +
+          '<td>' + escapeHtml(r.arb_type || '') + '</td>' +
+          '<td class="market-cell">' + escapeHtml(r.leg1_market) + ' / ' + escapeHtml(r.leg1_side) + ' / ' + r.leg1_cost_cents + '¢</td>' +
+          '<td class="market-cell">' + escapeHtml(r.leg2_market) + ' / ' + escapeHtml(r.leg2_side) + ' / ' + r.leg2_cost_cents + '¢</td>' +
+          '<td>' + r.total_risk_cents + '¢</td>' +
+          '<td class="yes-ask">' + r.net_profit_cents + '¢</td>' +
+          '<td>' + roiStr(r.roi_pct) + '</td>' +
+          '<td class="ts">' + formatTsUnix(r.timestamp) + '</td>' +
+          '</tr>'
+        );
+      }).join('');
+    }
+
+    function fetchArb() {
+      fetch('/api/data')
+        .then(function (res) { return res.json(); })
+        .then(function (data) {
+          var jsonStr = JSON.stringify(data || []);
+          if (jsonStr === previousData) {
+            // Data unchanged; skip DOM updates to avoid unnecessary work.
+            return;
+          }
+          previousData = jsonStr;
+          arbData = data || [];
+          var categories = buildCategorySet(arbData);
+          // On first load, default to only showing Sports arbs. All other
+          // categories remain unchecked until the user explicitly enables them.
+          if (Object.keys(selectedCategories).length === 0) {
+            Object.keys(categories).forEach(function (c) {
+              var lower = String(c).toLowerCase();
+              selectedCategories[c] = (lower === 'sports');
+            });
+          }
+          renderArbFilters(categories);
+          renderArbTable(arbData);
+        })
+        .catch(function () {
+          document.getElementById('arb-tbody').innerHTML = '<tr><td colspan="9" class="empty">Error loading data.</td></tr>';
+        });
+    }
+
+    function poll() {
+      if (currentTab === 'raw') {
+        fetchRaw();
+      } else {
+        fetchArb();
+      }
+    }
+
+    poll();
+    setInterval(poll, 1000);
   </script>
 </body>
 </html>

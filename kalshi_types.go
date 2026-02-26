@@ -10,9 +10,11 @@ type GetEventsResponse struct {
 
 // KalshiEvent is a single event with optional nested markets.
 type KalshiEvent struct {
-	EventTicker string        `json:"event_ticker"`
-	Title       string        `json:"title"`
-	Markets     []KalshiMarket `json:"markets,omitempty"`
+	EventTicker       string        `json:"event_ticker"`
+	Title             string        `json:"title"`
+	Category          string        `json:"category,omitempty"`
+	MutuallyExclusive bool          `json:"mutually_exclusive"`
+	Markets           []KalshiMarket `json:"markets,omitempty"`
 }
 
 // KalshiMarket is a market with order book fields.

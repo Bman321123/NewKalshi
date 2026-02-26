@@ -20,18 +20,38 @@ func ParseEvents(resp *GetEventsResponse) map[string]FourWayMarket {
 			continue
 		}
 		a, b := ev.Markets[0], ev.Markets[1]
+		// Poison-word filter: drop time/date-based events (hard to align for arbs).
+		eventLower := strings.ToLower(ev.Title)
+		aLower := strings.ToLower(a.Title)
+		bLower := strings.ToLower(b.Title)
+		var skip bool
+		for _, sub := range []string{"before", "by ", "after", "until", "deadline"} {
+			if strings.Contains(eventLower, sub) || strings.Contains(aLower, sub) || strings.Contains(bLower, sub) {
+				skip = true
+				break
+			}
+		}
+		if skip {
+			continue
+		}
+		category := strings.TrimSpace(ev.Category)
+		if category == "" {
+			category = "Uncategorized"
+		}
 		fw := FourWayMarket{
-			EventTicker:   ev.EventTicker,
-			EventTitle:    ev.Title,
-			MarketATitle:  a.Title,
-			MarketATicker: a.Ticker,
-			MarketAYesAsk: marketAskCents(a, true),
-			MarketANoAsk:  marketAskCents(a, false),
-			MarketBTitle:  b.Title,
-			MarketBTicker: b.Ticker,
-			MarketBYesAsk: marketAskCents(b, true),
-			MarketBNoAsk:  marketAskCents(b, false),
-			LastUpdatedAt: time.Now().UTC(),
+			EventTicker:       ev.EventTicker,
+			EventTitle:        ev.Title,
+			Category:          category,
+			MutuallyExclusive: ev.MutuallyExclusive,
+			MarketATitle:      a.Title,
+			MarketATicker:     a.Ticker,
+			MarketAYesAsk:     marketAskCents(a, true),
+			MarketANoAsk:      marketAskCents(a, false),
+			MarketBTitle:      b.Title,
+			MarketBTicker:     b.Ticker,
+			MarketBYesAsk:     marketAskCents(b, true),
+			MarketBNoAsk:      marketAskCents(b, false),
+			LastUpdatedAt:     time.Now().UTC(),
 		}
 		out[ev.EventTicker] = fw
 	}
